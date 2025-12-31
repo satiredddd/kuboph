@@ -1,0 +1,54 @@
+{
+  "project_info": {
+    "project_number": "955370405797",
+    "project_id": "kubo-ph",
+    "storage_bucket": "kubo-ph.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:955370405797:android:7282898f6188675d92724c",
+        "android_client_info": {
+          "package_name": "com.example.kuboph"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "955370405797-lpk240pnt3tjrgdkg3s2sviml6lt5qv2.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.kuboph",
+            "certificate_hash": "92ba5357e5517d2b490910efdd975a8f04ab5914"
+          }
+        },
+        {
+          "client_id": "955370405797-6hgh3eqck2i4m5b9ldlpi8ofencmknv0.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAYUB3sGalkZ6d2emmMwbCaE_0mpFvFe_I"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "955370405797-6hgh3eqck2i4m5b9ldlpi8ofencmknv0.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "955370405797-0kg7e98s1s42i34cpq3t092eb10sfpg0.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.kuboph"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
