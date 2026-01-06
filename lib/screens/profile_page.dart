@@ -1,6 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
+import 'dart:convert';
+import 'dart:io';
+import 'package:kuboph/screens/Orders_info.dart';
 import '../Login_Module/auth.dart';
 import '../Login_Module/login.dart';
 
@@ -17,12 +23,37 @@ class _ProfilePageState extends State<ProfilePage> {
   
   String displayName = 'User';
   String profileImage = '';
+  Map<String, dynamic>? addressData;
+  
+  // Cloudinary configuration
+  static const String _cloudinaryCloudName = 'demir77ar';
+  static const String _cloudinaryUploadPreset = 'kubo_products_preset';
+  
+  final List<String> _metromanilaCities = [
+    'Manila',
+    'Quezon City',
+    'Caloocan',
+    'Las Piñas',
+    'Makati',
+    'Malabon',
+    'Mandaluyong',
+    'Marikina',
+    'Muntinlupa',
+    'Navotas',
+    'Parañaque',
+    'Pasay',
+    'Pasig',
+    'Pateros',
+    'San Juan',
+    'Taguig',
+    'Valenzuela',
+  ];
   
   @override
   void initState() {
     super.initState();
     _loadUserProfile();
-  }
+  } 
 
   Future<void> _loadUserProfile() async {
     if (user != null) {
@@ -33,8 +64,12 @@ class _ProfilePageState extends State<ProfilePage> {
       
       if (userDoc.exists) {
         setState(() {
-          displayName = userDoc.data()?['name'] ?? user!.email?.split('@')[0] ?? 'User';
+          displayName = userDoc.data()?['name'] ?? 
+                       userDoc.data()?['displayName'] ?? 
+                       user!.email?.split('@')[0] ?? 
+                       'User';
           profileImage = userDoc.data()?['profileImage'] ?? '';
+          addressData = userDoc.data()?['address'] as Map<String, dynamic>?;
         });
       } else {
         setState(() {
@@ -42,6 +77,28 @@ class _ProfilePageState extends State<ProfilePage> {
         });
       }
     }
+  }
+
+  Future<String?> _uploadImageToCloudinary(File imageFile) async {
+    try {
+      final uri = Uri.parse('https://api.cloudinary.com/v1_1/$_cloudinaryCloudName/image/upload');
+      
+      final request = http.MultipartRequest('POST', uri)
+        ..fields['upload_preset'] = _cloudinaryUploadPreset
+        ..fields['folder'] = 'kubo-profile-pictures'
+        ..files.add(await http.MultipartFile.fromPath('file', imageFile.path));
+
+      final response = await request.send();
+      
+      if (response.statusCode == 200) {
+        final responseData = await response.stream.bytesToString();
+        final jsonData = jsonDecode(responseData);
+        return jsonData['secure_url'];
+      }
+    } catch (e) {
+      print('Error uploading image: $e');
+    }
+    return null;
   }
 
   @override
@@ -113,15 +170,43 @@ class _ProfilePageState extends State<ProfilePage> {
           
           SizedBox(height: 16),
           
-          // My Orders Section
-          _buildSectionHeader('My Orders'),
-          _buildOrdersStream(),
+          // Track Orders Button
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (context) => const OrdersInfoPage()),
+                  );
+                },
+                icon: Icon(Icons.local_shipping_outlined),
+                label: Text('Track Orders'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Color(0xFF8B7355),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+            ),
+          ),
           
           SizedBox(height: 16),
           
           // Settings Section
           _buildSectionHeader('Account Settings'),
           _buildSettingsList(),
+          
+          SizedBox(height: 16),
+          
+          // Legal & Policies Section
+          _buildSectionHeader('Legal & Policies'),
+          _buildLegalList(),
           
           SizedBox(height: 32),
           
@@ -196,168 +281,6 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
-   Widget _buildOrdersStream() {
-    if (user == null) {
-      return Center(child: Text('Please log in to view orders'));
-    }
-
-    return StreamBuilder<QuerySnapshot>(
-      stream: FirebaseFirestore.instance
-          .collection('orders')
-          .where('userId', isEqualTo: user!.uid)
-          .orderBy('orderDate', descending: true)  // ← Requires composite index
-          .limit(5)
-          .snapshots(),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return Padding(
-            padding: EdgeInsets.all(32),
-            child: Center(child: CircularProgressIndicator()),
-          );
-        }
-
-        if (snapshot.hasError) {
-          return Padding(
-            padding: EdgeInsets.all(16),
-            child: Text('Error loading orders: ${snapshot.error}'),
-          );
-        }
-
-        final orders = snapshot.data?.docs ?? [];
-
-        if (orders.isEmpty) {
-          return Container(
-            margin: EdgeInsets.all(16),
-            padding: EdgeInsets.all(32),
-            decoration: BoxDecoration(
-              color: Colors.grey[100],
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Column(
-              children: [
-                Icon(Icons.shopping_bag_outlined, size: 48, color: Colors.grey),
-                SizedBox(height: 12),
-                Text(
-                  'No orders yet',
-                  style: TextStyle(color: Colors.grey, fontSize: 16),
-                ),
-              ],
-            ),
-          );
-        }
-
-        return Column(
-          children: orders.map((doc) {
-            final data = doc.data() as Map<String, dynamic>;
-            return _buildOrderCard(doc.id, data);
-          }).toList(),
-        );
-      },
-    );
-  }
-
-  Widget _buildOrderCard(String orderId, Map<String, dynamic> orderData) {
-    final status = orderData['status'] ?? 'unknown';
-    final totalAmount = orderData['totalAmount'] ?? 0.0;
-    final items = orderData['items'] as List<dynamic>? ?? [];
-    final orderDate = orderData['orderDate'] as Timestamp?;
-
-    return Card(
-      margin: EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      child: InkWell(
-        onTap: () => _showOrderDetailsDialog(orderId, orderData),
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Order #${orderId.substring(0, 8)}',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                    ),
-                  ),
-                  _buildStatusBadge(status),
-                ],
-              ),
-              SizedBox(height: 8),
-              Text(
-                '${items.length} item(s) • ₱${totalAmount.toStringAsFixed(2)}',
-                style: TextStyle(
-                  color: Colors.grey[600],
-                  fontSize: 13,
-                ),
-              ),
-              if (orderDate != null) ...[
-                SizedBox(height: 4),
-                Text(
-                  _formatDate(orderDate),
-                  style: TextStyle(
-                    color: Colors.grey[500],
-                    fontSize: 12,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildStatusBadge(String status) {
-    Color color;
-    String label;
-
-    switch (status) {
-      case 'confirmation':
-        color = Colors.orange;
-        label = 'Confirming';
-        break;
-      case 'shipping':
-        color = Colors.blue;
-        label = 'Shipping';
-        break;
-      case 'receiving':
-        color = Colors.purple;
-        label = 'Out for Delivery';
-        break;
-      case 'completed':
-        color = Colors.green;
-        label = 'Completed';
-        break;
-      case 'reviews':
-        color = Colors.cyan;
-        label = 'Review';
-        break;
-      default:
-        color = Colors.grey;
-        label = status;
-    }
-
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          color: color,
-          fontWeight: FontWeight.bold,
-          fontSize: 12,
-        ),
-      ),
-    );
-  }
-
   Widget _buildSettingsList() {
     return Column(
       children: [
@@ -368,9 +291,17 @@ class _ProfilePageState extends State<ProfilePage> {
           onTap: () => _showEditProfileDialog(),
         ),
         _buildSettingItem(
+          icon: Icons.lock_outline,
+          title: 'Change Password',
+          subtitle: 'Update your password',
+          onTap: () => _showChangePasswordDialog(),
+        ),
+        _buildSettingItem(
           icon: Icons.location_on_outlined,
-          title: 'Addresses',
-          subtitle: 'Manage delivery addresses',
+          title: 'Delivery Address',
+          subtitle: addressData != null 
+              ? '${addressData!['city']}, ${addressData!['region']}'
+              : 'Add your delivery address',
           onTap: () => _showAddressDialog(),
         ),
         _buildSettingItem(
@@ -380,17 +311,52 @@ class _ProfilePageState extends State<ProfilePage> {
           onTap: () => _showPaymentMethodDialog(),
         ),
         _buildSettingItem(
-          icon: Icons.notifications_outlined,
-          title: 'Notifications',
-          subtitle: 'Order updates and promotions',
-          onTap: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('Notification settings coming soon!')),
-            );
-          },
+          icon: Icons.delete_outline,
+          title: 'Delete Account',
+          subtitle: 'Permanently delete your account',
+          textColor: Colors.red,
+          onTap: () => _showDeleteAccountDialog(),
         ),
       ],
     );
+  }
+
+  Widget _buildLegalList() {
+    return Column(
+      children: [
+        _buildSettingItem(
+          icon: Icons.description_outlined,
+          title: 'Terms & Conditions',
+          subtitle: 'View our terms of service',
+          onTap: () => _launchURL('https://www.termsfeed.com/live/b163cd80-1a78-4713-8270-8dcb658dc44d'),
+        ),
+        _buildSettingItem(
+          icon: Icons.privacy_tip_outlined,
+          title: 'Privacy Policy',
+          subtitle: 'How we handle your data',
+          onTap: () => _launchURL('https://www.termsfeed.com/live/0d580de1-09c8-48b2-9f8d-d628956039d5'),
+        ),
+        _buildSettingItem(
+          icon: Icons.assignment_return_outlined,
+          title: 'Return Policy',
+          subtitle: 'Learn about returns and refunds',
+          onTap: () => _showReturnPolicyDialog(),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _launchURL(String url) async {
+    final Uri uri = Uri.parse(url);
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } else {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not open link')),
+        );
+      }
+    }
   }
 
   Widget _buildSettingItem({
@@ -398,19 +364,23 @@ class _ProfilePageState extends State<ProfilePage> {
     required String title,
     required String subtitle,
     required VoidCallback onTap,
+    Color? textColor,
   }) {
     return ListTile(
       leading: Container(
         padding: EdgeInsets.all(8),
         decoration: BoxDecoration(
-          color: Color(0xFF8B7355).withOpacity(0.1),
+          color: (textColor ?? Color(0xFF8B7355)).withOpacity(0.1),
           borderRadius: BorderRadius.circular(8),
         ),
-        child: Icon(icon, color: Color(0xFF8B7355)),
+        child: Icon(icon, color: textColor ?? Color(0xFF8B7355)),
       ),
       title: Text(
         title,
-        style: TextStyle(fontWeight: FontWeight.w600),
+        style: TextStyle(
+          fontWeight: FontWeight.w600,
+          color: textColor,
+        ),
       ),
       subtitle: Text(
         subtitle,
@@ -423,87 +393,449 @@ class _ProfilePageState extends State<ProfilePage> {
 
   void _showEditProfileDialog() {
     final nameController = TextEditingController(text: displayName);
+    File? selectedImage;
+    bool isUploading = false;
     
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Edit Profile'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: nameController,
-              decoration: InputDecoration(
-                labelText: 'Display Name',
-                border: OutlineInputBorder(),
-              ),
+      builder: (context) => StatefulBuilder(
+        builder: (context, setStateDialog) => AlertDialog(
+          title: Text('Edit Profile'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Profile Picture Section
+                GestureDetector(
+                  onTap: isUploading ? null : () async {
+                    final ImagePicker picker = ImagePicker();
+                    final XFile? image = await picker.pickImage(
+                      source: ImageSource.gallery,
+                      maxWidth: 800,
+                      maxHeight: 800,
+                    );
+                    
+                    if (image != null) {
+                      setStateDialog(() {
+                        selectedImage = File(image.path);
+                      });
+                    }
+                  },
+                  child: Stack(
+                    children: [
+                      CircleAvatar(
+                        radius: 50,
+                        backgroundColor: Color(0xFF8B7355).withOpacity(0.2),
+                        backgroundImage: selectedImage != null
+                            ? FileImage(selectedImage!)
+                            : (profileImage.isNotEmpty
+                                ? NetworkImage(profileImage)
+                                : null) as ImageProvider?,
+                        child: selectedImage == null && profileImage.isEmpty
+                            ? Icon(Icons.person, size: 50, color: Color(0xFF8B7355))
+                            : null,
+                      ),
+                      Positioned(
+                        bottom: 0,
+                        right: 0,
+                        child: Container(
+                          padding: EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: Color(0xFF8B7355),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(Icons.camera_alt, size: 16, color: Colors.white),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(height: 8),
+                Text(
+                  'Tap to change photo',
+                  style: TextStyle(fontSize: 12, color: Colors.grey),
+                ),
+                SizedBox(height: 24),
+                
+                // Name Field
+                TextField(
+                  controller: nameController,
+                  decoration: InputDecoration(
+                    labelText: 'Display Name',
+                    border: OutlineInputBorder(),
+                    prefixIcon: Icon(Icons.person),
+                  ),
+                ),
+                
+                if (isUploading) ...[
+                  SizedBox(height: 16),
+                  CircularProgressIndicator(),
+                  SizedBox(height: 8),
+                  Text('Uploading image...', style: TextStyle(fontSize: 12)),
+                ],
+              ],
             ),
-            SizedBox(height: 16),
-            Text(
-              'Profile picture upload coming soon!',
-              style: TextStyle(fontSize: 12, color: Colors.grey),
+          ),
+          actions: [
+            TextButton(
+              onPressed: isUploading ? null : () => Navigator.pop(context),
+              child: Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: isUploading ? null : () async {
+                if (user != null) {
+                  setStateDialog(() {
+                    isUploading = true;
+                  });
+                  
+                  String? imageUrl = profileImage;
+                  
+                  // Upload new image if selected
+                  if (selectedImage != null) {
+                    imageUrl = await _uploadImageToCloudinary(selectedImage!);
+                    if (imageUrl == null) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('Failed to upload image')),
+                        );
+                      }
+                      setStateDialog(() {
+                        isUploading = false;
+                      });
+                      return;
+                    }
+                  }
+                  
+                  // Update Firestore
+                  await FirebaseFirestore.instance
+                      .collection('users')
+                      .doc(user!.uid)
+                      .set({
+                    'name': nameController.text,
+                    'displayName': nameController.text,
+                    'profileImage': imageUrl ?? '',
+                    'email': user!.email,
+                  }, SetOptions(merge: true));
+                  
+                  await _loadUserProfile();
+                  
+                  if (context.mounted) {
+                    Navigator.pop(context);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Profile updated successfully!')),
+                    );
+                  }
+                }
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Color(0xFF8B7355),
+                foregroundColor: Colors.white,
+              ),
+              child: Text('Save'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              if (user != null) {
-                await FirebaseFirestore.instance
-                    .collection('users')
-                    .doc(user!.uid)
-                    .set({
-                  'name': nameController.text,
-                  'email': user!.email,
-                }, SetOptions(merge: true));
-                
-                setState(() {
-                  displayName = nameController.text;
-                });
-                
-                if (context.mounted) {
-                  Navigator.pop(context);
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Profile updated successfully!')),
-                  );
-                }
-              }
-            },
-            child: Text('Save'),
-          ),
-        ],
       ),
     );
   }
 
-  void _showAddressDialog() {
+  void _showChangePasswordDialog() {
+    final currentPasswordController = TextEditingController();
+    final newPasswordController = TextEditingController();
+    final confirmPasswordController = TextEditingController();
+    bool obscureCurrentPassword = true;
+    bool obscureNewPassword = true;
+    bool obscureConfirmPassword = true;
+    
+    showDialog(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setStateDialog) => AlertDialog(
+          title: Text('Change Password'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: currentPasswordController,
+                  obscureText: obscureCurrentPassword,
+                  decoration: InputDecoration(
+                    labelText: 'Current Password',
+                    border: OutlineInputBorder(),
+                    prefixIcon: Icon(Icons.lock),
+                    suffixIcon: IconButton(
+                      icon: Icon(obscureCurrentPassword ? Icons.visibility : Icons.visibility_off),
+                      onPressed: () {
+                        setStateDialog(() {
+                          obscureCurrentPassword = !obscureCurrentPassword;
+                        });
+                      },
+                    ),
+                  ),
+                ),
+                SizedBox(height: 16),
+                TextField(
+                  controller: newPasswordController,
+                  obscureText: obscureNewPassword,
+                  decoration: InputDecoration(
+                    labelText: 'New Password',
+                    border: OutlineInputBorder(),
+                    prefixIcon: Icon(Icons.lock_outline),
+                    suffixIcon: IconButton(
+                      icon: Icon(obscureNewPassword ? Icons.visibility : Icons.visibility_off),
+                      onPressed: () {
+                        setStateDialog(() {
+                          obscureNewPassword = !obscureNewPassword;
+                        });
+                      },
+                    ),
+                  ),
+                ),
+                SizedBox(height: 16),
+                TextField(
+                  controller: confirmPasswordController,
+                  obscureText: obscureConfirmPassword,
+                  decoration: InputDecoration(
+                    labelText: 'Confirm New Password',
+                    border: OutlineInputBorder(),
+                    prefixIcon: Icon(Icons.lock_outline),
+                    suffixIcon: IconButton(
+                      icon: Icon(obscureConfirmPassword ? Icons.visibility : Icons.visibility_off),
+                      onPressed: () {
+                        setStateDialog(() {
+                          obscureConfirmPassword = !obscureConfirmPassword;
+                        });
+                      },
+                    ),
+                  ),
+                ),
+                SizedBox(height: 8),
+                Text(
+                  'Password must be at least 6 characters',
+                  style: TextStyle(fontSize: 12, color: Colors.grey),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                if (newPasswordController.text != confirmPasswordController.text) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Passwords do not match')),
+                  );
+                  return;
+                }
+                
+                if (newPasswordController.text.length < 6) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Password must be at least 6 characters')),
+                  );
+                  return;
+                }
+                
+                try {
+                  // Re-authenticate user
+                  final credential = EmailAuthProvider.credential(
+                    email: user!.email!,
+                    password: currentPasswordController.text,
+                  );
+                  await user!.reauthenticateWithCredential(credential);
+                  
+                  // Update password
+                  await user!.updatePassword(newPasswordController.text);
+                  
+                  if (context.mounted) {
+                    Navigator.pop(context);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('Password changed successfully!'),
+                        backgroundColor: Colors.green,
+                      ),
+                    );
+                  }
+                } on FirebaseAuthException catch (e) {
+                  String message = 'Failed to change password';
+                  if (e.code == 'wrong-password') {
+                    message = 'Current password is incorrect';
+                  } else if (e.code == 'weak-password') {
+                    message = 'Password is too weak';
+                  }
+                  
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(message), backgroundColor: Colors.red),
+                    );
+                  }
+                }
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Color(0xFF8B7355),
+                foregroundColor: Colors.white,
+              ),
+              child: Text('Change Password'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showDeleteAccountDialog() {
+    final passwordController = TextEditingController();
+    bool obscurePassword = true;
+    
+    showDialog(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setStateDialog) => AlertDialog(
+          title: Row(
+            children: [
+              Icon(Icons.warning, color: Colors.red),
+              SizedBox(width: 8),
+              Text('Delete Account'),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'This action cannot be undone. All your data will be permanently deleted.',
+                style: TextStyle(color: Colors.red[700], fontWeight: FontWeight.w500),
+              ),
+              SizedBox(height: 16),
+              Text('Please enter your password to confirm:'),
+              SizedBox(height: 12),
+              TextField(
+                controller: passwordController,
+                obscureText: obscurePassword,
+                decoration: InputDecoration(
+                  labelText: 'Password',
+                  border: OutlineInputBorder(),
+                  prefixIcon: Icon(Icons.lock),
+                  suffixIcon: IconButton(
+                    icon: Icon(obscurePassword ? Icons.visibility : Icons.visibility_off),
+                    onPressed: () {
+                      setStateDialog(() {
+                        obscurePassword = !obscurePassword;
+                      });
+                    },
+                  ),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                if (passwordController.text.isEmpty) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Please enter your password')),
+                  );
+                  return;
+                }
+                
+                try {
+                  // Re-authenticate user
+                  final credential = EmailAuthProvider.credential(
+                    email: user!.email!,
+                    password: passwordController.text,
+                  );
+                  await user!.reauthenticateWithCredential(credential);
+                  
+                  // Delete user data from Firestore
+                  await FirebaseFirestore.instance
+                      .collection('users')
+                      .doc(user!.uid)
+                      .delete();
+                  
+                  // Delete user account
+                  await user!.delete();
+                  
+                  if (context.mounted) {
+                    Navigator.of(context).pushAndRemoveUntil(
+                      MaterialPageRoute(builder: (context) => const LoginScreen()),
+                      (route) => false,
+                    );
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Account deleted successfully')),
+                    );
+                  }
+                } on FirebaseAuthException catch (e) {
+                  String message = 'Failed to delete account';
+                  if (e.code == 'wrong-password') {
+                    message = 'Incorrect password';
+                  } else if (e.code == 'requires-recent-login') {
+                    message = 'Please sign out and sign in again before deleting your account';
+                  }
+                  
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(message), backgroundColor: Colors.red),
+                    );
+                  }
+                }
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red,
+                foregroundColor: Colors.white,
+              ),
+              child: Text('Delete Account'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showReturnPolicyDialog() {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('Manage Addresses'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: Icon(Icons.home),
-              title: Text('Home Address'),
-              subtitle: Text('125 Lorem Ipsum'),
-              trailing: IconButton(
-                icon: Icon(Icons.edit),
-                onPressed: () {},
+        title: Text('Return Policy'),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '30-Day Return Policy',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
               ),
-            ),
-            SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: () {},
-              icon: Icon(Icons.add),
-              label: Text('Add New Address'),
-            ),
-          ],
+              SizedBox(height: 12),
+              Text('We accept returns within 30 days of delivery for most items.'),
+              SizedBox(height: 16),
+              Text(
+                'Eligibility:',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              Text('• Items must be unused and in original packaging'),
+              Text('• Items must include all original tags and accessories'),
+              Text('• Custom or personalized items are not eligible'),
+              SizedBox(height: 16),
+              Text(
+                'Process:',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              Text('1. Contact our support team'),
+              Text('2. Ship the item back to us'),
+              Text('3. Receive refund within 5-7 business days'),
+              SizedBox(height: 16),
+              Text(
+                'Shipping costs for returns are the responsibility of the customer unless the item is defective or incorrect.',
+                style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -511,6 +843,162 @@ class _ProfilePageState extends State<ProfilePage> {
             child: Text('Close'),
           ),
         ],
+      ),
+    );
+  }
+
+  void _showAddressDialog() {
+    final streetController = TextEditingController(
+      text: addressData?['street'] ?? ''
+    );
+    final postalCodeController = TextEditingController(
+      text: addressData?['postalCode'] ?? ''
+    );
+    final landmarkController = TextEditingController(
+      text: addressData?['landmark'] ?? ''
+    );
+    String selectedCity = addressData?['city'] ?? 'Manila';
+    
+    showDialog(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setStateDialog) => AlertDialog(
+          title: Text('Delivery Address'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  enabled: false,
+                  decoration: InputDecoration(
+                    labelText: 'Country',
+                    border: OutlineInputBorder(),
+                    prefixIcon: Icon(Icons.public),
+                  ),
+                  controller: TextEditingController(text: 'Philippines'),
+                ),
+                SizedBox(height: 12),
+                
+                TextField(
+                  enabled: false,
+                  decoration: InputDecoration(
+                    labelText: 'Region',
+                    border: OutlineInputBorder(),
+                    prefixIcon: Icon(Icons.map),
+                  ),
+                  controller: TextEditingController(text: 'Metro Manila'),
+                ),
+                SizedBox(height: 12),
+                
+                DropdownButtonFormField<String>(
+                  value: selectedCity,
+                  decoration: InputDecoration(
+                    labelText: 'City',
+                    border: OutlineInputBorder(),
+                    prefixIcon: Icon(Icons.location_city),
+                  ),
+                  items: _metromanilaCities.map((String city) {
+                    return DropdownMenuItem<String>(
+                      value: city,
+                      child: Text(city),
+                    );
+                  }).toList(),
+                  onChanged: (String? newValue) {
+                    setStateDialog(() {
+                      selectedCity = newValue!;
+                    });
+                  },
+                ),
+                SizedBox(height: 12),
+                
+                TextField(
+                  controller: streetController,
+                  decoration: InputDecoration(
+                    labelText: 'Street Address',
+                    hintText: 'House/Unit/Floor No., Building, Street',
+                    border: OutlineInputBorder(),
+                    prefixIcon: Icon(Icons.home),
+                  ),
+                  maxLines: 2,
+                ),
+                SizedBox(height: 12),
+                
+                TextField(
+                  controller: postalCodeController,
+                  decoration: InputDecoration(
+                    labelText: 'Postal Code',
+                    border: OutlineInputBorder(),
+                    prefixIcon: Icon(Icons.mail),
+                  ),
+                  keyboardType: TextInputType.number,
+                ),
+                SizedBox(height: 12),
+                
+                TextField(
+                  controller: landmarkController,
+                  decoration: InputDecoration(
+                    labelText: 'Landmark (Optional)',
+                    hintText: 'Nearby landmark',
+                    border: OutlineInputBorder(),
+                    prefixIcon: Icon(Icons.place),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                if (user != null && streetController.text.isNotEmpty && 
+                    postalCodeController.text.isNotEmpty) {
+                  
+                  String completeAddress = '${streetController.text}, $selectedCity, Metro Manila, Philippines ${postalCodeController.text}';
+                  if (landmarkController.text.isNotEmpty) {
+                    completeAddress += ' (Near ${landmarkController.text})';
+                  }
+                  
+                  await FirebaseFirestore.instance
+                      .collection('users')
+                      .doc(user!.uid)
+                      .set({
+                    'address': {
+                      'country': 'Philippines',
+                      'region': 'Metro Manila',
+                      'city': selectedCity,
+                      'street': streetController.text,
+                      'postalCode': postalCodeController.text,
+                      'landmark': landmarkController.text,
+                      'completeAddress': completeAddress,
+                    },
+                  }, SetOptions(merge: true));
+                  
+                  await _loadUserProfile();
+                  
+                  if (context.mounted) {
+                    Navigator.pop(context);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Address updated successfully!')),
+                    );
+                  }
+                } else {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Please fill in all required fields')),
+                  );
+                }
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Color(0xFF8B7355),
+                foregroundColor: Colors.white,
+              ),
+              child: Text('Save'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -551,132 +1039,4 @@ class _ProfilePageState extends State<ProfilePage> {
       ),
     );
   }
-
-  void _showOrderDetailsDialog(String orderId, Map<String, dynamic> orderData) {
-    final items = orderData['items'] as List<dynamic>? ?? [];
-    final status = orderData['status'] ?? 'unknown';
-    final totalAmount = orderData['totalAmount'] ?? 0.0;
-    final address = orderData['deliveryAddress'] ?? 'N/A';
-    final statusHistory = orderData['statusHistory'] as List<dynamic>? ?? [];
-
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Order Details'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Order #${orderId.substring(0, 8)}',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-              ),
-              SizedBox(height: 8),
-              _buildStatusBadge(status),
-              SizedBox(height: 16),
-              Text('Items:', style: TextStyle(fontWeight: FontWeight.bold)),
-              SizedBox(height: 8),
-              ...items.map((item) => Padding(
-                padding: EdgeInsets.only(bottom: 8),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '${item['name']} x${item['quantity']}',
-                        style: TextStyle(fontSize: 14),
-                      ),
-                    ),
-                    Text(
-                      '₱${(item['price'] * item['quantity']).toStringAsFixed(2)}',
-                      style: TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                  ],
-                ),
-              )),
-              Divider(),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text('Total:', style: TextStyle(fontWeight: FontWeight.bold)),
-                  Text(
-                    '₱${totalAmount.toStringAsFixed(2)}',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                      color: Color(0xFF8B7355),
-                    ),
-                  ),
-                ],
-              ),
-              SizedBox(height: 16),
-              Text('Delivery Address:', style: TextStyle(fontWeight: FontWeight.bold)),
-              Text(address, style: TextStyle(color: Colors.grey[700])),
-              SizedBox(height: 16),
-              Text('Status History:', style: TextStyle(fontWeight: FontWeight.bold)),
-              SizedBox(height: 8),
-              ...statusHistory.map((history) {
-                final historyStatus = history['status'] ?? '';
-                final timestamp = history['timestamp'] as Timestamp?;
-                return Padding(
-                  padding: EdgeInsets.only(bottom: 8),
-                  child: Row(
-                    children: [
-                      Icon(Icons.check_circle, size: 16, color: Colors.green),
-                      SizedBox(width: 8),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              _getStatusLabel(historyStatus),
-                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                            ),
-                            if (timestamp != null)
-                              Text(
-                                _formatDate(timestamp),
-                                style: TextStyle(fontSize: 11, color: Colors.grey),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text('Close'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  String _formatDate(Timestamp timestamp) {
-    final date = timestamp.toDate();
-    return '${date.day}/${date.month}/${date.year} ${date.hour}:${date.minute.toString().padLeft(2, '0')}';
-  }
-
-  String _getStatusLabel(String status) {
-    switch (status) {
-      case 'confirmation':
-        return 'Order Confirmed';
-      case 'shipping':
-        return 'Shipped';
-      case 'receiving':
-        return 'Out for Delivery';
-      case 'completed':
-        return 'Delivered';
-      case 'reviews':
-        return 'Completed - Leave Review';
-      default:
-        return status;
-    }
-  }
-}
+} 

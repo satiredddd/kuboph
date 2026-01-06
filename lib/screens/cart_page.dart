@@ -5,13 +5,15 @@ import 'checkout.dart';
 class CartPage extends StatelessWidget {
   final List<Product> cart;
   final Function(String, int) onUpdateQuantity; 
-  final Function(String) onRemoveFromCart; 
+  final Function(String) onRemoveFromCart;
+  final VoidCallback? onGoToChat;
 
   const CartPage({
     super.key,
     required this.cart,
     required this.onUpdateQuantity,
     required this.onRemoveFromCart,
+    this.onGoToChat,
   });
 
   @override
@@ -123,9 +125,9 @@ class CartPage extends StatelessWidget {
             width: double.infinity,
             height: 48,
             child: ElevatedButton(
-              onPressed: () {
-                // Updated navigation - now passes cart data and total to checkout
-                Navigator.push(
+              onPressed: () async {
+                // Navigate to checkout and handle result
+                final result = await Navigator.push<String>(
                   context,
                   MaterialPageRoute(
                     builder: (context) => CheckoutScreen(
@@ -135,11 +137,17 @@ class CartPage extends StatelessWidget {
                         'price': product.price,
                         'quantity': product.quantity,
                         'image': product.image,
+                        'imageUrl': product.imageUrl ?? '',
                       }).toList(),
                       totalAmount: total, // Total includes shipping
                     ),
                   ),
                 );
+                
+                // If checkout completed and returned 'goToChat', switch to chat tab
+                if (result == 'goToChat' && onGoToChat != null) {
+                  onGoToChat!();
+                }
               },
               style: ElevatedButton.styleFrom(backgroundColor: Colors.blue),
               child: const Text('Checkout', style: TextStyle(color: Colors.white)),

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Kubo PH</string> 
+    <string name="facebook_app_id">1420047416357938</string>
+    <string name="fb_login_protocol_scheme">fb1420047416357938</string>
+    <string name="facebook_client_token">a137fe588be17cf89116d8c3ddd525ee</string>
+</resources>

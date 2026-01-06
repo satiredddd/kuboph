@@ -2,11 +2,11 @@ import 'dart:developer';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:flutter_facebook_auth/flutter_facebook_auth.dart';
 
 class AuthService {
   //instance of auth
   final _auth = FirebaseAuth.instance;
-  final _googleSignIn = GoogleSignIn.standard();
 
   //sign up
   Future<User?> createUserWithEmailAndPassword(
@@ -38,7 +38,7 @@ class AuthService {
   Future<User?> signInWithGoogle() async {
     try {
       // Trigger the authentication flow
-      final GoogleSignInAccount? googleUser = await _googleSignIn.signIn();
+      final GoogleSignInAccount? googleUser = await GoogleSignIn().signIn();
 
       if (googleUser == null) {
         // The user canceled the sign-in
@@ -46,16 +46,16 @@ class AuthService {
       }
 
       // Obtain the auth details from the request
-      final GoogleSignInAuthentication googleAuth =
+      final GoogleSignInAuthentication? googleAuth =
           await googleUser.authentication;
 
       // Create a new credential
       final credential = GoogleAuthProvider.credential(
-        accessToken: googleAuth.accessToken,
-        idToken: googleAuth.idToken,
+        accessToken: googleAuth?.accessToken,
+        idToken: googleAuth?.idToken,
       );
 
-      // Sign in to Firebase with the Google credential
+      // Once signed in, return the UserCredential
       final userCredential = await _auth.signInWithCredential(credential);
       return userCredential.user;
     } catch (e) {
@@ -64,10 +64,37 @@ class AuthService {
     return null;
   }
 
+  //facebook sign in
+  Future<User?> signInWithFacebook() async {
+    try {
+      // Trigger the sign-in flow
+      final LoginResult loginResult = await FacebookAuth.instance.login();
+
+      // Check if login was successful
+      if (loginResult.status != LoginStatus.success) {
+        log("Facebook Sign-In Failed: ${loginResult.status}");
+        return null;
+      }
+
+      // Create a credential from the access token
+      final OAuthCredential facebookAuthCredential =
+          FacebookAuthProvider.credential(loginResult.accessToken!.tokenString);
+
+      // Once signed in, return the UserCredential
+      final userCredential =
+          await _auth.signInWithCredential(facebookAuthCredential);
+      return userCredential.user;
+    } catch (e) {
+      log("Facebook Sign-In Error: $e");
+    }
+    return null;
+  }
+
   //signout
   Future<void> signout() async {
     try {
-      await _googleSignIn.signOut();
+      await GoogleSignIn().signOut();
+      await FacebookAuth.instance.logOut();
       await _auth.signOut();
     } catch (e) {
       log("Something Went Wrong: $e");

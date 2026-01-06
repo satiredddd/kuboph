@@ -2,17 +2,14 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import 'Login_Module/login.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Hide the black system status bar permanently (won't reappear when tapped)
-  SystemChrome.setEnabledSystemUIMode(
-    SystemUiMode.immersiveSticky,
-  );
-
+  // Initialize Firebase
   if (kIsWeb) {
     await Firebase.initializeApp(
       options: const FirebaseOptions(
@@ -28,6 +25,28 @@ void main() async {
     await Firebase.initializeApp();
   }
 
+  // Request camera permission at startup (important for AR)
+  if (!kIsWeb) {
+    await Permission.camera.request();
+  }
+
+  // Set system UI mode AFTER permissions
+  // Use manual mode instead of immersiveSticky to allow permission dialogs
+  SystemChrome.setEnabledSystemUIMode(
+    SystemUiMode.manual,
+    overlays: [], // This hides both status bar and navigation bar
+  );
+
+  // Set dark status bar style
+  SystemChrome.setSystemUIOverlayStyle(
+    const SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: Brightness.dark,
+      systemNavigationBarColor: Colors.transparent,
+      systemNavigationBarIconBrightness: Brightness.dark,
+    ),
+  );
+
   runApp(const MyApp());
 }
 
@@ -38,7 +57,11 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(primarySwatch: Colors.blue),
+      theme: ThemeData(
+        primarySwatch: Colors.blue,
+        // Ensure proper rendering for WebView
+        useMaterial3: true,
+      ),
       home: const LoginScreen(),
     );
   }

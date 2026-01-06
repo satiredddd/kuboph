@@ -171,6 +171,18 @@ class _MainScreenState extends State<MainScreen> {
     }
   }
 
+  /// Navigate to AR view for a specific product
+  void _openARView(Product? product) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => const ARPage(
+          modelUrl: null, // You can add modelUrl field to Product model later
+        ),
+      ),
+    );
+  }
+
   /// Handle bottom navigation bar tap
   void _onItemTapped(int index) {
     setState(() {
@@ -386,12 +398,61 @@ class _MainScreenState extends State<MainScreen> {
           ),
         );
       case 1: // AR View
-        return const ARPage();
+        return Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(
+                Icons.view_in_ar,
+                size: 80,
+                color: Color(0xFF8B7355),
+              ),
+              const SizedBox(height: 24),
+              const Text(
+                'AR View',
+                style: TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 32),
+                child: Text(
+                  'View products in your space using augmented reality',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.grey),
+                ),
+              ),
+              const SizedBox(height: 32),
+              ElevatedButton.icon(
+                onPressed: () => _openARView(null), // Open AR without specific product
+                icon: const Icon(Icons.camera_alt),
+                label: const Text('Start AR Experience'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF8B7355),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 32,
+                    vertical: 16,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
       case 2: // Cart
         return CartPage(
           cart: _cart,
           onUpdateQuantity: (id, change) => _updateQuantity(id.toString(), change),
           onRemoveFromCart: (id) => _removeFromCart(id.toString()),
+          onGoToChat: () {
+            // Clear cart and switch to chat tab after successful checkout
+            setState(() {
+              _cart.clear();
+              _selectedIndex = 3; // Chat tab
+            });
+          },
         );
       case 3: // Chat
         return const ChatPage();

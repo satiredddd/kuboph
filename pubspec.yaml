@@ -31,7 +31,12 @@ dependencies:
   flutter:
     sdk: flutter
 
-  google_sign_in: ^5.4.4
+  permission_handler: ^11.0.1
+  flutter_inappwebview: ^6.0.0
+  url_launcher: ^6.2.2
+  google_generative_ai: ^0.4.0
+  flutter_facebook_auth: ^7.1.0
+  google_sign_in: ^6.2.1
   cloud_functions: ^6.0.5
   path_provider: ^2.1.5
   vector_math: ^2.1.4
@@ -59,6 +64,7 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^5.0.0
+  flutter_launcher_icons: ^0.13.1
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -73,6 +79,7 @@ flutter:
 
   assets:
     - assets/logo.png
+    - assets/qrph.png
     - assets/
 
   # To add assets to your application, add an assets section, like this:
@@ -105,3 +112,7 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/logogo.png"
